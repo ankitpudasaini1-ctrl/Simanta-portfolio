@@ -8,12 +8,12 @@
     1. <style>   CSS: theme variables, splash, header/nav, page views, cards, forms, wizard
     2. <body>    HTML: splash, telemetry bar, header, 7 page views (Home .. Account), footer
     3. <script>  JS (ES module):
-                   A. Firebase setup checklist + Firestore rules + firebaseConfig  (START HERE)
-                   B. Firebase loader, error messages, session UI
+                   A. Supabase configuration (URL & publishable API key)
+                   B. Supabase client loader, error messages, session UI
                    C. SPA router, splash, clock
                    D. Security guard (anti-injection validation)
-                   E. OJT request auto-fill, contact form (Firestore)
-                   F. Account wizard + login + logout (Firebase Auth + Firestore)
+                   E. OJT request auto-fill, contact form (Supabase)
+                   F. Account wizard + login + logout (Supabase Auth + Profiles)
                    G. Engineering calculators
   ============================================================================
 -->
@@ -255,7 +255,7 @@
         </div>
       </div>
 
-      <!-- Welcome card: hidden until Firebase confirms a signed-in user. Username appears here. -->
+      <!-- Welcome card: hidden until Supabase confirms a signed-in user. Username appears here. -->
       <div id="home-user-card" class="card" style="display:none; border-color:var(--accent-emerald); margin-bottom:22px;">
         <h3 style="color:var(--accent-emerald);">Authenticated Member Access</h3>
         <p id="home-user-greeting" class="muted" style="margin-bottom:14px;"></p>
@@ -268,7 +268,7 @@
       <div class="grid-3">
         <div class="card"><h3>Academic Track</h3><p class="muted">Four consecutive years of Civil Engineering education (Grade 9 to Grade 12) under Nepal's NEB syllabus.</p></div>
         <div class="card"><h3>Core Focus</h3><p class="muted">AutoCAD 2D/3D drafting, Theodolite &amp; Auto-Level surveying, BOQ rate analysis, and concrete/soil testing.</p></div>
-        <div class="card"><h3>Direct Portal</h3><p class="muted">Secured by Firebase Authentication (server-side password hashing), Firestore Security Rules, and anti-injection validation.</p></div>
+        <div class="card"><h3>Direct Portal</h3><p class="muted">Secured by Supabase Authentication, PostgreSQL Row Level Security (RLS), and client-side input validation.</p></div>
       </div>
     </section>
 
@@ -355,7 +355,7 @@
     </section>
 
     <!-- ======================================================================
-         PAGE 6: MESSAGE (public form, saved to Firestore collection "contact_messages")
+         PAGE 6: MESSAGE (public form, saved to Supabase table "contact_messages")
          ====================================================================== -->
     <section id="page-contact" class="page-view">
       <div class="page-header"><small>PAGE 06 // DIRECT TRANSMISSION</small><h2>Message Simanta Pudasaini</h2></div>
@@ -429,7 +429,7 @@
               <p class="lbl">REGISTERED EMAIL</p>
               <p class="val" id="confirm-email-display"></p>
               <p class="lbl">PASSWORD STATUS</p>
-              <p class="val" style="color:var(--accent-emerald); margin-bottom:0;">•••••••• (Verified. Hashed by Firebase Authentication, never saved in Firestore)</p>
+              <p class="val" style="color:var(--accent-emerald); margin-bottom:0;">•••••••• (Verified. Securely hashed by Supabase Authentication, never stored in profiles)</p>
             </div>
             <div class="btn-row">
               <button type="button" class="btn-outline" data-action="step" data-step="3">← BACK</button>
@@ -458,126 +458,71 @@
 
   <script type="module">
     // ==========================================================================
-    // A. FIREBASE SETUP  (START HERE)
+    // A. SUPABASE CONFIGURATION
     // ==========================================================================
-    //
-    // SETUP CHECKLIST (about 10 minutes, free Spark plan is enough)
-    //  1. Open https://console.firebase.google.com > Add project > name it (e.g. simanta-portfolio).
-    //  2. Project Overview > click the web icon "</>" > register the app. Skip Firebase Hosting
-    //     (GitHub Pages hosts this file). Firebase now shows a firebaseConfig object: copy its values.
-    //  3. Build > Authentication > Get started > Sign-in method > Email/Password > Enable > Save.
-    //  4. Authentication > Settings > Authorized domains > Add domain: YOUR-USERNAME.github.io
-    //     (localhost is already allowed for testing).
-    //  5. Build > Firestore Database > Create database > pick a location (asia-south1 is closest
-    //     to Nepal) > Production mode > Enable.
-    //  6. Firestore > Rules tab > delete everything > paste the RULES block below > Publish.
-    //  7. Paste your six values into firebaseConfig below, then commit and push to GitHub Pages.
-    //  8. Test locally with a web server (for example: python3 -m http.server, then open
-    //     http://localhost:8000). Firebase Auth does not work when opening the file directly (file://).
-    //  9. Read messages: Firebase Console > Firestore Database > contact_messages. The console is
-    //     admin access, so it bypasses the rules; visitors on the public web cannot read anything.
-    // 10. Recommended: Google Cloud Console > APIs & Services > Credentials > your Browser key >
-    //     Application restrictions > Websites, then add YOUR-USERNAME.github.io and localhost.
-    //     The apiKey is not a secret (it is public in every Firebase web app); your Security Rules
-    //     are what protect the data.
-    //
-    // FIRESTORE SECURITY RULES (copy everything between the lines into the Rules tab)
-    /* ------------------------------------------------------------------------
-    rules_version = '2';
-    service cloud.firestore {
-      match /databases/{database}/documents {
-
-        // Public contact form: anyone can CREATE a valid message; nobody can read, edit or delete from the web.
-        match /contact_messages/{messageId} {
-          allow create: if request.resource.data.keys().hasOnly(['full_name', 'email', 'message', 'created_at'])
-                        && request.resource.data.full_name is string
-                        && request.resource.data.full_name.size() > 0 && request.resource.data.full_name.size() <= 100
-                        && request.resource.data.email is string
-                        && request.resource.data.email.size() > 3 && request.resource.data.email.size() <= 254
-                        && request.resource.data.message is string
-                        && request.resource.data.message.size() > 0 && request.resource.data.message.size() <= 2000
-                        && request.resource.data.created_at == request.time;
-          allow read, update, delete: if false;
-        }
-
-        // Member profiles: a signed-in user can create and read ONLY the document whose id is their own uid.
-        match /users/{userId} {
-          allow create: if request.auth != null && request.auth.uid == userId
-                        && request.resource.data.keys().hasOnly(['uid', 'email', 'username', 'created_at'])
-                        && request.resource.data.uid == userId
-                        && request.resource.data.email == request.auth.token.email
-                        && request.resource.data.username is string && request.resource.data.username.size() <= 40
-                        && request.resource.data.created_at == request.time;
-          allow read: if request.auth != null && request.auth.uid == userId;
-          allow update, delete: if false;
-        }
-
-        // Everything else is locked.
-        match /{document=**} {
-          allow read, write: if false;
-        }
-      }
-    }
-    ------------------------------------------------------------------------ */
-
-    // PASTE YOUR FIREBASE KEYS HERE. Replace every "PASTE_..." value with the matching value
-    // from Firebase Console > Project settings (gear icon) > General > Your apps > SDK setup and configuration.
-    const firebaseConfig = {
-      apiKey:            "PASTE_YOUR_API_KEY_HERE",             // e.g. "AIzaSy..."
-      authDomain:        "PASTE_YOUR_AUTH_DOMAIN_HERE",         // e.g. "your-project.firebaseapp.com"
-      projectId:         "PASTE_YOUR_PROJECT_ID_HERE",          // e.g. "your-project"
-      storageBucket:     "PASTE_YOUR_STORAGE_BUCKET_HERE",      // e.g. "your-project.firebasestorage.app"
-      messagingSenderId: "PASTE_YOUR_MESSAGING_SENDER_ID_HERE", // e.g. "123456789012"
-      appId:             "PASTE_YOUR_APP_ID_HERE"               // e.g. "1:123456789012:web:abc123"
-    };
+    // Use the base Project URL (without "/rest/v1/"), because @supabase/supabase-js
+    // appends "/rest/v1/" for database queries and "/auth/v1/" for Auth automatically.
+    const SUPABASE_URL = "https://obwapvuqerzvgfkqorjj.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable__DWs25CmkaX_LskBsJB54g_bRyCyFjH";
 
     // ==========================================================================
-    // B. FIREBASE LOADER, ERROR MESSAGES AND SESSION UI
+    // B. SUPABASE LOADER, ERROR MESSAGES AND SESSION UI
     // ==========================================================================
     const $ = id => document.getElementById(id);
-    const isConfigured = !Object.values(firebaseConfig).some(v => String(v).startsWith('PASTE_'));
+    const isConfigured =
+      SUPABASE_URL.startsWith('https://') &&
+      SUPABASE_PUBLISHABLE_KEY.length > 10 &&
+      !SUPABASE_URL.includes('PASTE_') &&
+      !SUPABASE_PUBLISHABLE_KEY.includes('PASTE_');
 
-    // Modular SDK from the official CDN (v10). Loaded with dynamic import() so the rest of the
-    // portfolio (navigation, calculators) keeps working even if the CDN is blocked or offline.
-    async function initFirebase() {
-      const [appM, authM, fsM] = await Promise.all([
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
-        import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')
-      ]);
-      const app = appM.initializeApp(firebaseConfig);
-      return { auth: authM.getAuth(app), db: fsM.getFirestore(app), A: authM, F: fsM };
+    // Load @supabase/supabase-js dynamically so navigation & calculators still work offline.
+    async function initSupabase() {
+      const mod = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+      return mod.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
     }
-    const firebaseReady = isConfigured
-      ? initFirebase().catch(err => { console.error('Firebase failed to load:', err); return null; })
+    const supabaseReady = isConfigured
+      ? initSupabase().catch(err => { console.error('Supabase failed to load:', err); return null; })
       : Promise.resolve(null);
 
     async function backend() {
       if (!isConfigured) throw { code: 'app/not-configured' };
-      const fb = await firebaseReady;
-      if (!fb) throw { code: 'app/load-failed' };
-      return fb;
+      const sb = await supabaseReady;
+      if (!sb) throw { code: 'app/load-failed' };
+      return sb;
+    }
+
+    function withTimeout(promise, ms = 15000) {
+      return Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject({ code: 'app/timeout' }), ms))
+      ]);
     }
 
     function friendlyError(err) {
-      const messages = {
-        'app/not-configured': 'Firebase is not configured yet. Paste your firebaseConfig keys into index.html (see the setup checklist).',
-        'app/load-failed': 'Could not load Firebase. Check your internet connection or disable content blockers, then retry.',
-        'auth/email-already-in-use': 'An account with this email already exists. Use EXISTING LOGIN instead.',
-        'auth/invalid-email': 'That email address is not valid.',
-        'auth/weak-password': 'Password is too weak. Use at least 8 characters.',
-        'auth/invalid-credential': 'Incorrect email or password.',
-        'auth/user-not-found': 'Incorrect email or password.',
-        'auth/wrong-password': 'Incorrect email or password.',
-        'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
-        'auth/network-request-failed': 'Network error. Check your connection and retry.',
-        'auth/operation-not-allowed': 'Email/Password sign-in is not enabled. Turn it on in Firebase Console > Authentication > Sign-in method.',
-        'auth/unauthorized-domain': 'This website is not an authorized domain. Add it in Firebase Console > Authentication > Settings.',
-        'auth/invalid-api-key': 'The apiKey in firebaseConfig is invalid. Re-copy it from Firebase Console.',
-        'permission-denied': 'Firestore refused the request. Publish the Security Rules from the setup checklist.',
-        'unavailable': 'The database did not respond. Check your connection and try again.'
-      };
-      return messages[err && err.code] || 'Unexpected error' + (err && err.code ? ' (' + err.code + ')' : '') + '. Please try again.';
+      const code = err && err.code;
+      const msg = String((err && err.message) || '').toLowerCase();
+
+      if (code === 'app/not-configured') return 'Supabase is not configured yet. Add your Project URL and publishable key in index.html.';
+      if (code === 'app/load-failed') return 'Could not load Supabase. Check your internet connection or disable content blockers, then retry.';
+      if (code === 'app/timeout') return 'The database did not respond in time. Check your connection and try again.';
+      if (code === '42501' || msg.includes('row-level security') || msg.includes('permission denied')) {
+        return 'Supabase Row Level Security refused the request. Verify the SQL policies on contact_messages and profiles.';
+      }
+      if (code === '42P01' || msg.includes('does not exist')) {
+        return 'Required table not found. Run the Supabase SQL setup script first.';
+      }
+      if (msg.includes('already registered') || msg.includes('already been registered')) {
+        return 'An account with this email already exists. Use EXISTING LOGIN instead.';
+      }
+      if (msg.includes('invalid login credentials')) return 'Incorrect email or password.';
+      if (msg.includes('email not confirmed')) return 'Please confirm your email address from your inbox before logging in.';
+      if (msg.includes('password should be at least') || msg.includes('weak password')) return 'Password is too weak. Use at least 8 characters.';
+      if (msg.includes('invalid api key') || msg.includes('jwt') || msg.includes('no api key')) {
+        return 'The Supabase API key appears invalid. Re-copy your publishable key from Project Settings > API.';
+      }
+      if (msg.includes('rate limit') || msg.includes('too many requests')) return 'Too many attempts. Wait a few minutes and try again.';
+      if (msg.includes('failed to fetch') || msg.includes('network')) return 'Network error. Check your connection and retry.';
+      return (err && err.message) ? err.message : 'Unexpected error. Please try again.';
     }
 
     function banner(id, type, text) {
@@ -603,33 +548,51 @@
       }
     }
 
-    // Username is generated from the email prefix. Not guaranteed unique: the uid is the real identifier.
+    // Username is generated from the email prefix. User UUID is the real identifier in Supabase Auth.
     function makeUsername(email) {
       const base = email.split('@')[0].replace(/[^a-z0-9_]/gi, '').toLowerCase().slice(0, 24);
       return '@' + (base || 'user' + Math.floor(1000 + Math.random() * 9000));
     }
 
-    // Loads the user's profile from Firestore (rules allow reading only your own users/{uid}).
-    // If the profile is missing (for example the first save failed), it is created now.
+    // Loads the user's profile from public.profiles (RLS allows reading only your own row).
+    // If missing (for example after email confirmation), inserts it now.
     async function loadProfile(user) {
-      let username = makeUsername(user.email);
+      let username = (user.user_metadata && user.user_metadata.username) || makeUsername(user.email);
       try {
-        const fb = await backend();
-        const ref = fb.F.doc(fb.db, 'users', user.uid);
-        const snap = await fb.F.getDoc(ref);
-        if (snap.exists() && snap.data().username) username = snap.data().username;
-        else await fb.F.setDoc(ref, { uid: user.uid, email: user.email, username, created_at: fb.F.serverTimestamp() });
-      } catch (err) { console.warn('Profile sync skipped:', err && err.code); }
+        const sb = await backend();
+        const { data, error } = await sb
+          .from('profiles')
+          .select('username')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (!error && data && data.username) {
+          username = data.username;
+        } else if (!error && !data) {
+          await sb.from('profiles').insert({
+            id: user.id,
+            email: user.email,
+            username
+          });
+        }
+      } catch (err) {
+        console.warn('Profile sync skipped:', err && (err.code || err.message));
+      }
       return { username, email: user.email };
     }
 
     // Restores the session after a page reload. authBusy stops this from racing the signup/login code below.
     let authBusy = false;
-    firebaseReady.then(fb => {
-      if (!fb) return;
-      fb.A.onAuthStateChanged(fb.auth, async user => {
+    supabaseReady.then(async sb => {
+      if (!sb) return;
+      try {
+        const { data: { session: existing } } = await sb.auth.getSession();
+        if (!authBusy) setSession(existing && existing.user ? await loadProfile(existing.user) : null);
+      } catch (err) {
+        console.warn('Initial session check skipped:', err && err.message);
+      }
+      sb.auth.onAuthStateChange(async (_event, current) => {
         if (authBusy) return;
-        setSession(user ? await loadProfile(user) : null);
+        setSession(current && current.user ? await loadProfile(current.user) : null);
       });
     });
 
@@ -681,8 +644,8 @@
     // ==========================================================================
     // D. SECURITY GUARD: ANTI-INJECTION VALIDATION (client-side layer)
     // ==========================================================================
-    // This blocks obvious attack strings before they are sent. It is a first layer only:
-    // the real enforcement is Firebase Authentication plus the Firestore Security Rules in section A.
+    // This blocks obvious attack strings before they are sent. Real enforcement
+    // lives in Supabase Auth and PostgreSQL Row Level Security (RLS) policies.
     const EXPLOIT_PATTERNS = [
       /--/, /\/\*/, /\*\//,                                   // SQL comment tokens
       /<\/?[a-z][^>]*>/i,                                     // any HTML tag, including script tags (XSS)
@@ -696,14 +659,12 @@
     const hasControlChars = str => /[\u0000-\u001F\u007F]/.test(str);
     const EMAIL_RE = /^[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 
-    // Each checker returns an error message, or '' when the value is valid.
     function checkEmail(email) {
       if (!email) return 'Enter your email address.';
       if (email.length > 254 || containsExploitPattern(email)) return 'SECURITY ALERT: Invalid characters (-- / script / SQL tokens) blocked.';
       if (!EMAIL_RE.test(email) || email.includes('..')) return 'Please enter a valid Gmail or email address (e.g., user@gmail.com).';
       return '';
     }
-    // Passwords are never placed in queries or pages, so only control characters and length are blocked.
     function checkPassword(pw, requireMin) {
       if (hasControlChars(pw) || pw.length > 128) return 'SECURITY ALERT: Forbidden characters or length in password.';
       if (requireMin && pw.length < 8) return 'Password must be at least 8 characters long.';
@@ -712,7 +673,7 @@
     }
 
     // ==========================================================================
-    // E. OJT AUTO-FILL AND CONTACT FORM (public create-only writes to Firestore)
+    // E. OJT AUTO-FILL AND CONTACT FORM (public insert-only writes to Supabase)
     // ==========================================================================
     function requestOjt(gradeLabel) {
       navigateTo('contact');
@@ -736,13 +697,13 @@
 
       const btn = $('contact-submit');
       btn.disabled = true;
-      banner('contact-status', 'loading', 'Transmitting message securely to database...');
+      banner('contact-status', 'loading', 'Transmitting message securely to Supabase...');
       try {
-        const fb = await backend();
-        const send = fb.F.addDoc(fb.F.collection(fb.db, 'contact_messages'),
-          { full_name: name, email, message, created_at: fb.F.serverTimestamp() });
-        // addDoc waits forever when offline, so stop waiting after 15 seconds.
-        await Promise.race([send, new Promise((_, reject) => setTimeout(() => reject({ code: 'unavailable' }), 15000))]);
+        const sb = await backend();
+        const { error } = await withTimeout(
+          sb.from('contact_messages').insert({ full_name: name, email, message })
+        );
+        if (error) throw error;
         banner('contact-status', 'success', 'Message successfully delivered to Simanta Pudasaini!');
         $('contact-form').reset();
         if (session) $('sender-email').value = session.email;
@@ -752,7 +713,7 @@
     });
 
     // ==========================================================================
-    // F. ACCOUNT: WIZARD (Steps 1 to 4), LOGIN AND LOGOUT (Firebase Auth + Firestore)
+    // F. ACCOUNT: WIZARD (Steps 1 to 4), LOGIN AND LOGOUT (Supabase Auth + Profiles)
     // ==========================================================================
     const wiz = { email: '', password: '', username: '' };
 
@@ -775,7 +736,6 @@
       }
     }
 
-    // Pressing Enter inside a wizard step presses that step's main button.
     $('create-wizard-container').addEventListener('keydown', e => {
       if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
         e.preventDefault();
@@ -817,27 +777,57 @@
       goToWizardStep(4);
     }
 
-    // STEP 4: Confirm > loading state > Firebase Auth account > Firestore profile > Home page
+    // STEP 4: Confirm > Supabase Auth signUp > public.profiles insert > Home page
     async function confirmAndSaveAccount() {
       const btn = document.querySelector('[data-action="confirm"]');
       btn.disabled = true;
       authBusy = true;
-      banner('wizard-status', 'loading', 'DATABASE LOADING: Encrypting password & registering account...');
+      banner('wizard-status', 'loading', 'DATABASE LOADING: Creating account in Supabase...');
       try {
-        const fb = await backend();
-        const cred = await fb.A.createUserWithEmailAndPassword(fb.auth, wiz.email, wiz.password);
-        wiz.password = '';                                   // do not keep the password in memory
-        $('wiz-pass-1').value = ''; $('wiz-pass-2').value = '';
-        let profileSaved = true;
-        try {
-          await fb.F.setDoc(fb.F.doc(fb.db, 'users', cred.user.uid),
-            { uid: cred.user.uid, email: cred.user.email, username: wiz.username, created_at: fb.F.serverTimestamp() });
-        } catch (err) { profileSaved = false; console.error('Profile save failed:', err); }
+        const sb = await backend();
+        const { data, error } = await withTimeout(
+          sb.auth.signUp({
+            email: wiz.email,
+            password: wiz.password,
+            options: { data: { username: wiz.username } }
+          })
+        );
+        if (error) throw error;
 
-        setSession({ username: wiz.username, email: cred.user.email });
+        wiz.password = '';
+        $('wiz-pass-1').value = ''; $('wiz-pass-2').value = '';
+
+        // Case 1: Email confirmation is ON in Supabase (no active session yet)
+        if (data.user && !data.session) {
+          banner('wizard-status', 'success',
+            `Account created for ${wiz.username}! Check your email inbox to confirm your address, then use EXISTING LOGIN.`);
+          setTimeout(() => {
+            $('wiz-email').value = '';
+            wiz.email = wiz.username = '';
+            goToWizardStep(1);
+            setAccountMode('login');
+          }, 3200);
+          return;
+        }
+
+        // Case 2: Email confirmation is OFF (user is signed in immediately)
+        let profileSaved = true;
+        if (data.user) {
+          const { error: profErr } = await sb.from('profiles').insert({
+            id: data.user.id,
+            email: data.user.email,
+            username: wiz.username
+          });
+          if (profErr && profErr.code !== '23505') {
+            profileSaved = false;
+            console.error('Profile save failed:', profErr);
+          }
+          setSession({ username: wiz.username, email: data.user.email });
+        }
+
         banner('wizard-status', profileSaved ? 'success' : 'error', profileSaved
-          ? 'Account Confirmed & Saved! Redirecting to Home Page...'
-          : 'Account created and signed in, but the profile was not saved (publish the Firestore rules). Redirecting to Home...');
+          ? 'Account Confirmed & Saved to Supabase! Redirecting to Home Page...'
+          : 'Account created and signed in, but the profile row was not saved. Check the profiles RLS policy.');
         setTimeout(() => {
           $('wiz-email').value = '';
           wiz.email = wiz.username = '';
@@ -860,11 +850,14 @@
       const btn = $('login-submit');
       btn.disabled = true;
       authBusy = true;
-      banner('login-status', 'loading', 'Loading database & verifying encrypted credentials...');
+      banner('login-status', 'loading', 'Verifying credentials with Supabase...');
       try {
-        const fb = await backend();
-        const cred = await fb.A.signInWithEmailAndPassword(fb.auth, email, pw);
-        setSession(await loadProfile(cred.user));
+        const sb = await backend();
+        const { data, error } = await withTimeout(
+          sb.auth.signInWithPassword({ email, password: pw })
+        );
+        if (error) throw error;
+        setSession(await loadProfile(data.user));
         $('login-password').value = '';
         banner('login-status', '');
         navigateTo('home');
@@ -874,7 +867,7 @@
     });
 
     async function logoutUser() {
-      try { const fb = await backend(); await fb.A.signOut(fb.auth); } catch (err) { console.warn('Sign-out:', err && err.code); }
+      try { const sb = await backend(); await sb.auth.signOut(); } catch (err) { console.warn('Sign-out:', err && err.message); }
       setSession(null);
       goToWizardStep(1);
     }
